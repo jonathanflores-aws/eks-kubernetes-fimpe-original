@@ -8,8 +8,8 @@ module "eks_cluster" {
   cluster_name        = "${var.cluster_name}-${var.environment}"
   cluster_version     = var.cluster_version
   vpc_id              = var.vpc_id
-  private_subnet_ids  = split(",", var.private_subnet_ids)
-  node_instance_types = split(",", var.node_instance_types)
+  private_subnet_ids  = var.private_subnet_ids
+  node_instance_types = var.node_instance_types
   node_desired_size   = var.node_desired_size
   node_min_size       = var.node_min_size
   node_max_size       = var.node_max_size
@@ -32,7 +32,7 @@ module "eks_addons" {
 
   cluster_name   = module.eks_cluster.cluster_name
   vpc_id         = var.vpc_id
-  alb_subnet_ids = split(",", var.alb_subnet_ids)
+  alb_subnet_ids = var.alb_subnet_ids
   env            = var.environment
 
   tags = {
