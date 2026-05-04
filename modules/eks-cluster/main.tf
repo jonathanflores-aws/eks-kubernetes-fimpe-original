@@ -17,8 +17,6 @@ resource "aws_iam_role" "cluster" {
       }
     ]
   })
-
-  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "cluster_policy" {
@@ -72,8 +70,6 @@ resource "aws_iam_role" "node_group" {
       }
     ]
   })
-
-  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "node_worker" {
