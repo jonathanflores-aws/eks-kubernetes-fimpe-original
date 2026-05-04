@@ -18,11 +18,6 @@ output "cluster_arn" {
   value       = aws_eks_cluster.this.arn
 }
 
-output "cluster_security_group_id" {
-  description = "Security group ID attached to the EKS cluster"
-  value       = aws_security_group.cluster.id
-}
-
 output "node_group_name" {
   description = "Name of the managed node group"
   value       = aws_eks_node_group.this.node_group_name

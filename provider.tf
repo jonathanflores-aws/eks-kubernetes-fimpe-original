@@ -19,7 +19,7 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project = var.app_name
+      project = var.project_id
     }
   }
 }
