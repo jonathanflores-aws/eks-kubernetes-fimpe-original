@@ -77,3 +77,9 @@ variable "node_ami_type" {
   description = "AMI type for the managed node group"
   default     = "AL2023_x86_64_STANDARD"
 }
+
+variable "ebs_kms_key_arn" {
+  type        = string
+  description = "ARN of the KMS key used for EBS default encryption in the workload account"
+  default     = ""
+}

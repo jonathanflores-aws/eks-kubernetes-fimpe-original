@@ -52,6 +52,55 @@ resource "aws_eks_cluster" "this" {
 }
 
 # ===========================
+# KMS permissions for EBS encryption
+# ===========================
+
+resource "aws_iam_role_policy" "node_kms" {
+  count = var.ebs_kms_key_arn != "" ? 1 : 0
+  name  = "${var.cluster_name}-node-kms-policy"
+  role  = aws_iam_role.node_group.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "kms:CreateGrant",
+          "kms:Decrypt",
+          "kms:DescribeKey",
+          "kms:GenerateDataKeyWithoutPlaintext",
+          "kms:ReEncryptFrom",
+          "kms:ReEncryptTo"
+        ]
+        Resource = var.ebs_kms_key_arn
+      }
+    ]
+  })
+}
+
+# Grant for Auto Scaling service-linked role
+resource "aws_kms_grant" "autoscaling" {
+  count             = var.ebs_kms_key_arn != "" ? 1 : 0
+  name              = "${var.cluster_name}-autoscaling-grant"
+  key_id            = var.ebs_kms_key_arn
+  grantee_principal = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"
+
+  operations = [
+    "Encrypt",
+    "Decrypt",
+    "GenerateDataKey",
+    "GenerateDataKeyWithoutPlaintext",
+    "CreateGrant",
+    "DescribeKey",
+    "ReEncryptFrom",
+    "ReEncryptTo"
+  ]
+}
+
+data "aws_caller_identity" "current" {}
+
+# ===========================
 # Node Group IAM Role
 # ===========================
 

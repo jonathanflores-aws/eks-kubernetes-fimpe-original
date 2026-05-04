@@ -53,6 +53,12 @@ variable "env" {
   description = "Environment name"
 }
 
+variable "ebs_kms_key_arn" {
+  type        = string
+  description = "ARN of the KMS key used for EBS default encryption"
+  default     = ""
+}
+
 variable "tags" {
   type        = map(string)
   description = "Tags to apply to resources"

@@ -15,6 +15,7 @@ module "eks_cluster" {
   node_max_size       = var.node_max_size
   node_disk_size      = var.node_disk_size
   node_ami_type       = var.node_ami_type
+  ebs_kms_key_arn     = var.ebs_kms_key_arn
   env                 = var.environment
 
   tags = {
