@@ -1,0 +1,60 @@
+variable "cluster_name" {
+  type        = string
+  description = "Name of the EKS cluster"
+}
+
+variable "cluster_version" {
+  type        = string
+  description = "Kubernetes version"
+}
+
+variable "vpc_id" {
+  type        = string
+  description = "VPC ID"
+}
+
+variable "private_subnet_ids" {
+  type        = list(string)
+  description = "Private subnet IDs for the EKS cluster and worker nodes"
+}
+
+variable "node_instance_types" {
+  type        = list(string)
+  description = "Instance types for managed node group"
+}
+
+variable "node_desired_size" {
+  type        = number
+  description = "Desired number of nodes"
+}
+
+variable "node_min_size" {
+  type        = number
+  description = "Minimum number of nodes"
+}
+
+variable "node_max_size" {
+  type        = number
+  description = "Maximum number of nodes"
+}
+
+variable "node_disk_size" {
+  type        = number
+  description = "Disk size in GB"
+}
+
+variable "node_ami_type" {
+  type        = string
+  description = "AMI type for managed node group"
+}
+
+variable "env" {
+  type        = string
+  description = "Environment name"
+}
+
+variable "tags" {
+  type        = map(string)
+  description = "Tags to apply to resources"
+  default     = {}
+}
