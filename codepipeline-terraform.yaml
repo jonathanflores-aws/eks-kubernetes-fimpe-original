@@ -1,0 +1,2188 @@
+# ===========================================================
+# ? CloudFormation Template: Pipeline Stack
+# ? Created: 2025-03-14 by Gerardo Calderon / Escala24x7
+# ? Purpose: Deploy resources
+# ===========================================================
+
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AWS CodePipeline with AWS CodeConnections or codecommit, CodeBuild,
+  and Cross-Account Deployment
+
+# ??????????????????????????????????????
+# Define configuration parameters
+# ??????????????????????????????????????
+
+Parameters:
+  UsingCodeCommit:
+    Type: String
+    AllowedValues: ["yes", "no"]
+    Default: "no"
+  CodeConnectionArn:
+    Type: String
+    Description: ARN of the existing Bitbucket connection
+      in AWS CodeStar Connections.
+  RepositoryName:
+    Type: String
+    Description: "Name of the repository
+      (format: workspace/repository)."
+  # ECRRepoName:
+  #   Type: String
+  #   Description: Name of the ECR repository to watch.
+  ProjectId:
+    Type: String
+  ApplicationId:
+    Type: String
+  DefaultStage:
+    Type: String
+    Default: dev
+    Description: Branch to track in Bitbucket.
+    AllowedPattern: "^[0-9a-z]{1,10}$"
+    AllowedValues:
+      - develop
+      - dev
+  DevAccountID:
+    Type: String
+    Description: AWS Account Id for the DEV environment
+    AllowedPattern: (^$|^[0-9]{12}$)
+    ConstraintDescription: Invalid parameter `DevAccountID` (must be a 12 digit
+      AWS account ID)
+    Default: ''
+  TestAccountID:
+    Type: String
+    Description: AWS Account Id for the Test environment
+    AllowedPattern: (^$|^[0-9]{12}$)
+    ConstraintDescription: Invalid parameter `QAAccountID` (must be a 12 digit
+      AWS account ID)
+    Default: ''
+  ProdAccountID:
+    Type: String
+    Description: AWS Account Id for the PROD environment
+    AllowedPattern: (^$|^[0-9]{12}$)
+    ConstraintDescription: Invalid parameter `ProdAccountID` (must be a 12 digit
+      AWS account ID)
+    Default: ''
+  DeploymentExecutionRoleName:
+    Type: String
+    Description: Cross Account Deployment
+      Execution Role Name
+  TargetedRegion:
+    Type: String
+  TFVersion:
+    Type: String      
+  CloudWatchLogRetentionInDays:
+    Type: Number
+    Description: Set a different value if you want to change
+      the default CloudWatch log retention in day..
+    AllowedValues:
+      - 1
+      - 3
+      - 5
+      - 7
+      - 14
+      - 30
+      - 60
+      - 90
+      - 120
+      - 150
+      - 180
+      - 365
+      - 400
+      - 545
+      - 731
+      - 1096
+      - 1827
+      - 2192
+      - 2557
+      - 2922
+      - 3288
+      - 3653
+    Default: 7
+  DetectChangesDev:
+    Type: String
+    Default: true
+    AllowedValues:
+      - true
+      - false
+  CreateTestEnvironmentChoice:
+    Type: String
+    Default: "no"
+    AllowedValues:
+      - "yes"
+      - "no"
+  TestStage:
+    Type: String
+    Default: dev
+    AllowedValues:
+         - dev
+         - pre
+         - prod
+    Description: Branch to track in Bitbucket.
+  DetectChangesTest:
+    Type: String
+    Default: false
+    AllowedValues:
+      - true
+      - false
+  ProdStage:
+    Type: String
+    Default: master
+    Description: Branch to track in Bitbucket.
+    AllowedValues:
+         - master
+         - prod
+         - main
+  CreateProdEnvironmentChoice:
+    Type: String
+    Default: "no"
+    AllowedValues:
+      - "yes"
+      - "no"
+  DetectChangesProd:
+    Type: String
+    Default: false
+    AllowedValues:
+      - true
+      - false
+  ComputeType:
+    Type: String
+    Default: BUILD_GENERAL1_SMALL
+    AllowedValues: 
+      - BUILD_GENERAL1_SMALL
+      - BUILD_GENERAL1_MEDIUM
+      - BUILD_GENERAL1_LARGE
+  ManualApprovalEnabled:
+    Type: String
+    Description: Set true if it is wanted to have a manual approval step in the
+      pipeline before execute the deployment step.
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Default: 'false'
+  ManualApprovalEnabledDev:
+    Type: String
+    Description: Enable manual approval for Dev pipeline.
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Default: 'false'
+  ManualApprovalEnabledTest:
+    Type: String
+    Description: Enable manual approval for Test pipeline.
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Default: 'false'
+  ActionTypeDev:
+    Type: String
+    AllowedValues: 
+      - deploy
+      - destroy
+  ActionTypeTest:
+    Type: String
+    AllowedValues: 
+      - deploy
+      - destroy
+  ActionTypeProd:
+    Type: String
+    AllowedValues: 
+      - deploy
+      - destroy
+# ??????????????????????????????????????
+# We must give order the parameters
+# ??????????????????????????????????????
+
+Metadata:
+  "AWS::CloudFormation::Interface":
+    ParameterGroups:
+      # - Label:
+      #     default: Definir el repositorio de la imagen a escuchar
+      #   Parameters:
+      #     - ECRRepoName
+      - Label:
+          default: Definir conexion y repositorio
+        Parameters:
+          - UsingCodeCommit
+          - CodeConnectionArn
+          - RepositoryName
+      - Label:
+          default: Informacion del proyecto
+        Parameters:
+          - ProjectId
+          - ApplicationId
+          - DeploymentExecutionRoleName
+          - TargetedRegion
+          - TFVersion
+      - Label:
+          default: Ambiente Desarrollo
+        Parameters:
+          - DevAccountID
+          - DefaultStage
+          - DetectChangesDev
+          - ManualApprovalEnabledDev
+          - ActionTypeDev
+      - Label:
+          default: Ambiente Test
+        Parameters:
+          - CreateTestEnvironmentChoice
+          - TestAccountID
+          - TestStage
+          - DetectChangesTest
+          - ManualApprovalEnabledTest
+          - ActionTypeTest
+      - Label:
+          default: Ambiente Prod
+        Parameters:
+          - CreateProdEnvironmentChoice
+          - ProdAccountID
+          - ProdStage
+          - DetectChangesProd
+          - ManualApprovalEnabled
+          - ActionTypeProd
+      - Label:
+          default: Configuracion de Logs para Pipelines
+        Parameters:
+          - CloudWatchLogRetentionInDays
+
+# ????????????????????????????????????????????????
+# Define some conditions to create some resources
+# ????????????????????????????????????????????????
+
+Conditions:
+  DevAccountIsDefined:
+    !Not [!Equals [!Ref DevAccountID, ""]]
+  TestAccountIsDefined:
+    !Not [!Equals [!Ref TestAccountID, ""]]
+  ProdAccountIsDefined:
+    !Not [!Equals [!Ref ProdAccountID, ""]]
+  CreateTestEnvironment:
+    !Not [!Equals [!Ref CreateTestEnvironmentChoice, "no"]]
+  CreateProdEnvironment:
+    !Not [!Equals [!Ref CreateProdEnvironmentChoice, "no"]]
+  IsManualApprovalEnabled: !Equals
+    - !Ref ManualApprovalEnabled
+    - 'true'
+  IsManualApprovalEnabledAndProd: !And
+    - !Condition IsManualApprovalEnabled
+    - !Condition CreateProdEnvironment
+  IsManualApprovalEnabledDev: !Equals
+    - !Ref ManualApprovalEnabledDev
+    - 'true'
+  IsManualApprovalEnabledTest: !And
+    - !Condition CreateTestEnvironment
+    - !Equals [!Ref ManualApprovalEnabledTest, 'true']
+  UseCodeCommit:
+    !Equals [!Ref UsingCodeCommit, "yes"]
+  NotUsingCodeCommit:
+    !Equals [!Ref UsingCodeCommit, "no"]
+  UseCodeCommitAndTest: !And
+    - !Condition UseCodeCommit
+    - !Condition CreateTestEnvironment
+  UseCodeCommitAndProd: !And
+    - !Condition UseCodeCommit
+    - !Condition CreateProdEnvironment
+# ???????????????????
+# Create Resources
+# ???????????????????
+
+Resources:
+
+  # ????????????????????????????????????????????
+  # CodeCommit Repository (conditional)
+  # ????????????????????????????????????????????
+
+  CodeCommitRepository:
+    Type: AWS::CodeCommit::Repository
+    Condition: UseCodeCommit
+    Properties:
+      RepositoryName: !Sub "${ProjectId}-${ApplicationId}"
+      RepositoryDescription: !Sub "Repository for ${ProjectId}-${ApplicationId}"
+
+  PipelineApprovalTopicProd:
+    Type: AWS::SNS::Topic
+    Condition: IsManualApprovalEnabledAndProd
+    Properties:
+      TopicName: !Sub ${ProjectId}-${ApplicationId}-${ProdStage}-approval-topic
+
+  PipelineApprovalTopicDev:
+    Type: AWS::SNS::Topic
+    Condition: IsManualApprovalEnabledDev
+    Properties:
+      TopicName: !Sub ${ProjectId}-${ApplicationId}-${DefaultStage}-approval-topic
+
+  PipelineApprovalTopicTest:
+    Type: AWS::SNS::Topic
+    Condition: IsManualApprovalEnabledTest
+    Properties:
+      TopicName: !Sub ${ProjectId}-${ApplicationId}-${TestStage}-approval-topic
+
+  # ????????????????????????????????????????????
+  # Backend Resources
+  # ????????????????????????????????????????????
+
+  BackendRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectId}-${ApplicationId}-terraform-state-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS:
+                !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectId}-*-codebuild-role"
+      Policies:
+        - PolicyName: CodePipelinePermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt BackendTFBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                  - s3:GetBucketLocation
+                Resource: !Sub "${BackendTFBucket.Arn}/*"
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                  - transfer:TagResource
+                  - iam:CreateRole
+                  - wafv2:CreateIPSet
+                Resource: "*"
+
+  BackendTFBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "backend-terraform-${ProjectId}-${ApplicationId}-${AWS::AccountId}"
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: CleanupOldVersions
+            Status: Enabled
+            NoncurrentVersionExpirationInDays: 90
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  BackendTFBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref BackendTFBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Owner
+            Effect: Allow
+            Principal:
+              AWS:
+                - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action:
+              - "*"
+            Resource:
+              - Fn::Sub: ${BackendTFBucket.Arn}/*
+              - Fn::Sub: ${BackendTFBucket.Arn}
+            Condition:
+              ArnLike:
+                aws:PrincipalArn:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess*"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/Escala24x7*"
+
+  # ????????????????????????????
+  # IAM Role for CodePipeline
+  # ????????????????????????????
+
+  CodePipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectId}-${ApplicationId}-codepipeline-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - codepipeline.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CodePipelinePermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - codestar-connections:UseConnection
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:GetBucketLocation
+                  - secretsmanager:GetSecretValue
+                  - codecommit:GetBranch
+                  - codecommit:GetCommit
+                  - codecommit:GetRepository
+                  - codecommit:UploadArchive
+                  - codecommit:GetUploadArchiveStatus
+                  - codecommit:CancelUploadArchive
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - sts:AssumeRole
+                Resource:
+                  - !If
+                    - DevAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${DevAccountID}:role/${DeploymentExecutionRoleName}"
+                    - !Ref AWS::NoValue                 
+                  - !If
+                    - TestAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:role/${DeploymentExecutionRoleName}"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - ProdAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:role/${DeploymentExecutionRoleName}"
+                    - !Ref AWS::NoValue
+              - Effect: Allow
+                Action:
+                  - codebuild:StartBuild
+                  - codebuild:BatchGetBuilds
+                Resource: "*"
+        - PolicyName: CodePipelineS3BucketKMSKey-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - kms:Encrypt
+                  - kms:Decrypt
+                  - kms:ReEncrypt*
+                  - kms:GenerateDataKey*
+                  - kms:DescribeKey
+                Resource:
+                  - !GetAtt KmsKey.Arn
+        - PolicyName: SecretsAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource:
+                  - '*'
+        - !If
+          - IsManualApprovalEnabledAndProd
+          - PolicyName: snsAccess
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - sns:Publish
+                  Resource:
+                    - !GetAtt PipelineApprovalTopicProd.TopicArn
+          - !Ref AWS::NoValue
+        # - !If
+        #   - NotUsingCodeCommit
+        #   - PolicyName: CodeStarConnections-Policy
+        #     PolicyDocument:
+        #       Version: '2012-10-17'
+        #       Statement:
+        #         - Effect: Allow
+        #           Action:
+        #             - codeconnections:UseConnection
+        #             - codestar-connections:UseConnection
+        #           Resource:
+        #             - Ref: CodeConnectionArn
+        #   - !Ref AWS::NoValue
+
+  # ???????????????????????
+  # IAM Role for CodeBuild
+  # ???????????????????????
+
+  CodeBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${ProjectId}-${ApplicationId}-codebuild-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CodeBuildPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - 's3:ListBucket'
+                  - 's3:ListBucketVersions'
+                  - 's3:GetBucketLocation'
+                  - 's3:GetBucketVersioning'
+                  - 's3:GetObject'
+                  - 's3:GetObjectVersion'
+                  - 's3:PutObject'
+                Resource:
+                  - !GetAtt BackendTFBucket.Arn
+                  - !Sub "${BackendTFBucket.Arn}/*"
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+                  - !If
+                    - CreateTestEnvironment
+                    - !Sub "arn:${AWS::Partition}:s3:::codepipeline-artifacts-${ProjectId}-${AWS::AccountId}-${TestStage}"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - CreateTestEnvironment
+                    - !Sub "arn:${AWS::Partition}:s3:::codepipeline-artifacts-${ProjectId}-${AWS::AccountId}-${TestStage}/*"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - CreateProdEnvironment
+                    - !Sub "arn:${AWS::Partition}:s3:::codepipeline-artifacts-${ProjectId}-${AWS::AccountId}-${ProdStage}"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - CreateProdEnvironment
+                    - !Sub "arn:${AWS::Partition}:s3:::codepipeline-artifacts-${ProjectId}-${AWS::AccountId}-${ProdStage}/*"
+                    - !Ref AWS::NoValue
+        - PolicyName: CodePipelineS3BucketKMSKey-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - kms:Encrypt
+                  - kms:Decrypt
+                  - kms:ReEncrypt*
+                  - kms:GenerateDataKey*
+                  - kms:DescribeKey
+                Resource:
+                  - !GetAtt KmsKey.Arn
+        - PolicyName: CodeBuildReport-Policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - codebuild:CreateReportGroup
+                  - codebuild:CreateReport
+                  - codebuild:UpdateReport
+                  - codebuild:BatchPutTestCases
+                  - codebuild:BatchPutCodeCoverages
+                Resource:
+                  - Fn::Sub: arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:report-group/${ProjectId}-${ApplicationId}-*
+        - PolicyName: IAM-Policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - iam:List*
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:DescribeSecret
+                  - cloudformation:CreateResource
+                Resource:
+                  - '*'
+        - PolicyName: SecretsAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue                  
+                  - elasticloadbalancing:RegisterTargets
+                  - elasticloadbalancing:DeregisterTargets
+                  - ec2:DescribeImages
+                Resource:
+                  - '*'
+        - PolicyName: CodeStarConnections-Policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - codeconnections:UseConnection
+                  - codestar-connections:UseConnection
+                  - codecommit:GetBranch
+                  - codecommit:GetCommit
+                  - codecommit:GetRepository
+                  - codecommit:UploadArchive
+                  - codecommit:GetUploadArchiveStatus
+                  - codecommit:CancelUploadArchive
+                Resource:
+                  - !If
+                    - UseCodeCommit
+                    - !GetAtt CodeCommitRepository.Arn
+                    - !Ref CodeConnectionArn
+        - PolicyName: logs-Policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - '*'
+        - PolicyName: eks-Policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - eks:*
+                  - s3:*
+                  - events:PutTargets
+                  - iam:PutRolePolicy
+                Resource:
+                  - '*'
+        - PolicyName: ssm-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - "ssm:GetParameter"
+                  - "ssm:GetParameterHistory"
+                  - "ssm:GetParameters"
+                  - "ssm:GetParametersByPath"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectId}/${ApplicationId}/${DefaultStage}/*"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectId}/${ApplicationId}/${TestStage}/*"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectId}/${ApplicationId}/${ProdStage}/*"
+        - PolicyName: sts-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - "sts:AssumeRole"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::*:role/${ProjectId}-${ApplicationId}-terraform-state-role"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectId}-*-deployment-role"
+                  - !If
+                    - DevAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${DevAccountID}:role/*-deployment-role"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - DevAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${DevAccountID}:role/*-switch-role"
+                    - !Ref AWS::NoValue                    
+                  - !If
+                    - TestAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:role/*-deployment-role"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - TestAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:role/*-switch-role"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - ProdAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:role/*-deployment-role"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - ProdAccountIsDefined
+                    - !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:role/*-switch-role"
+                    - !Ref AWS::NoValue
+
+  # ????????????????????????????????
+  # Create Dev Environment Resources
+  # ????????????????????????????????
+
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "codepipeline-${ProjectId}-${ApplicationId}-${DefaultStage}"
+
+  S3BucketPolicyArtifacts:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAccountARootAccess
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "s3:*"
+            Resource:
+              - !Sub "${ArtifactBucket.Arn}"
+              - !Sub "${ArtifactBucket.Arn}/*"
+          - !If
+            - DevAccountIsDefined
+            - Sid: AllowAccountBRoleAccessDev
+              Effect: Allow
+              Principal:
+                AWS: !Sub "arn:${AWS::Partition}:iam::${DevAccountID}:root"
+              Action:
+                - "s3:GetObject"
+                - "s3:PutObject"
+                - "s3:GetObjectVersion"
+              Resource:
+                - !Sub "${ArtifactBucket.Arn}/*"
+                - !Sub "${ArtifactBucket.Arn}"
+              Condition:
+                ArnLike:
+                  aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${DevAccountID}:role/${DeploymentExecutionRoleName}"
+            - !Ref "AWS::NoValue"
+          - !If
+            - TestAccountIsDefined
+            - Sid: AllowAccountBRoleAccessTest
+              Effect: Allow
+              Principal:
+                AWS: !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:root"
+              Action:
+                - "s3:GetObject"
+                - "s3:PutObject"
+                - "s3:GetObjectVersion"
+              Resource:
+                - !Sub "${ArtifactBucket.Arn}/*"
+                - !Sub "${ArtifactBucket.Arn}"
+              Condition:
+                ArnLike:
+                  aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:role/${DeploymentExecutionRoleName}"
+            - !Ref "AWS::NoValue"
+          - !If
+            - ProdAccountIsDefined
+            - Sid: AllowAccountBRoleAccessProd
+              Effect: Allow
+              Principal:
+                AWS: !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:root"
+              Action:
+                - "s3:GetObject"
+                - "s3:PutObject"
+                - "s3:GetObjectVersion"
+              Resource:
+                - !Sub "${ArtifactBucket.Arn}/*"
+                - !Sub "${ArtifactBucket.Arn}"
+              Condition:
+                ArnLike:
+                  aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:role/${DeploymentExecutionRoleName}"
+            - !Ref "AWS::NoValue"
+
+  # ?????????????????????
+  # AWS CodePipeline DEV
+  # ?????????????????????
+
+  CodePipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      PipelineType: 'V2'
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${DefaultStage}'
+      RoleArn: !GetAtt CodePipelineRole.Arn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+        EncryptionKey:
+          Type: 'KMS'
+          Id:
+            !GetAtt KmsKey.KeyId
+      Stages:
+        - Name: Source
+          Actions:
+            - !If
+              - UseCodeCommit
+              - Name: GetSourceCode
+                ActionTypeId:
+                  Category: Source
+                  Owner: AWS
+                  Provider: CodeCommit
+                  Version: '1'
+                Configuration:
+                  RepositoryName: !GetAtt CodeCommitRepository.Name
+                  BranchName: !Ref DefaultStage
+                  PollForSourceChanges: false
+                OutputArtifacts:
+                  - Name: SourceArtifact
+              - Name: GetSourceCode
+                ActionTypeId:
+                  Category: Source
+                  Owner: AWS
+                  Provider: CodeStarSourceConnection
+                  Version: '1'
+                Configuration:
+                  ConnectionArn: !Ref CodeConnectionArn
+                  FullRepositoryId: !Ref RepositoryName
+                  BranchName: !Ref DefaultStage
+                  OutputArtifactFormat: CODEBUILD_CLONE_REF
+                  DetectChanges: !Ref DetectChangesDev
+                OutputArtifacts:
+                  - Name: SourceArtifact
+
+        - Name: Build
+          Actions:
+            - Name: BuildActionPlan
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: '1'
+              RunOrder: 1
+              Configuration:
+                ProjectName: !Ref CodeBuildProject
+              InputArtifacts:
+                - Name: SourceArtifact
+              OutputArtifacts:
+                - Name: BuildArtifact
+            - Fn::If:
+                - IsManualApprovalEnabledDev
+                - Name: ManualApproval
+                  ActionTypeId:
+                    Category: Approval
+                    Owner: AWS
+                    Provider: Manual
+                    Version: 1
+                  RunOrder: 2
+                  Configuration:
+                    NotificationArn: !Ref PipelineApprovalTopicDev
+                    CustomData: "Please approve deployment to dev environment"
+                - !Ref AWS::NoValue
+            - Fn::If:
+                - IsManualApprovalEnabledDev
+                - Name: BuildActionApply
+                  ActionTypeId:
+                    Category: Build
+                    Owner: AWS
+                    Provider: CodeBuild
+                    Version: '1'
+                  RunOrder: 3
+                  Configuration:
+                    ProjectName: !Ref CodeBuildProjectDevApply
+                  InputArtifacts:
+                    - Name: SourceArtifact
+                - !Ref AWS::NoValue
+
+  CodeBuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${DefaultStage}'
+      Artifacts:
+        Type: CODEPIPELINE
+      Description:
+        !Sub 'CodeBuild project for building ${ProjectId}-${ApplicationId}-${DefaultStage}'
+      EncryptionKey:
+        !GetAtt KmsKey.KeyId
+      Environment:
+        ComputeType: !Ref ComputeType
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+        ImagePullCredentialsType: 'CODEBUILD'
+        PrivilegedMode: false
+        Type: LINUX_CONTAINER
+        EnvironmentVariables:
+          - Name: PROJECT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ProjectId
+          - Name: APPLICATION_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ApplicationId
+          - Name: ENV
+            Type: PLAINTEXT
+            Value:
+              Ref: DefaultStage
+          - Name: AWS_ACCOUNT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: AWS::AccountId
+          - Name: S3_TERRAFORM_BACKEND
+            Type: PLAINTEXT
+            Value:
+              Ref: BackendTFBucket
+          - Name: DEPLOYMENT_ROLE
+            Type: PLAINTEXT
+            Value: !Sub "arn:${AWS::Partition}:iam::${DevAccountID}:role/${DeploymentExecutionRoleName}"
+          - Name: BACKEND_ROLE
+            Type: PLAINTEXT
+            Value:
+              !GetAtt BackendRole.Arn
+          - Name: GIT_REPOSITORY_NAME
+            Type: PLAINTEXT
+            Value: !If
+              - UseCodeCommit
+              - !GetAtt CodeCommitRepository.Name
+              - !Ref RepositoryName
+          - Name: GIT_REPOSITORY_BRANCH
+            Type: PLAINTEXT
+            Value: !Ref DefaultStage
+          - Name: KMS_KEY_ID
+            Type: PLAINTEXT
+            Value:
+              !GetAtt KmsKey.KeyId
+          - Name: CODEPIPELINE_S3_BUCKET
+            Type: PLAINTEXT
+            Value:
+              !Ref ArtifactBucket
+          - Name: BUILD_OUTPUT_DIRECTORY
+            Type: PLAINTEXT
+            Value:
+              build
+          - Name: PARAMETERS_PATH
+            Type: PLAINTEXT
+            Value: !Sub /${ProjectId}/${ApplicationId}/${DefaultStage}/parameters
+          - Name: REGION
+            Type: PLAINTEXT
+            Value: !Ref TargetedRegion
+          - Name: AWS_BACKEND_REGION
+            Type: PLAINTEXT
+            Value: !Ref AWS::Region
+          - Name: ACTIONTYPE
+            Type: PLAINTEXT
+            Value: !Ref ActionTypeDev
+          - Name: TFVERSION
+            Type: PLAINTEXT
+            Value: !Ref TFVersion
+      LogsConfig:
+        CloudWatchLogs:
+          GroupName:
+            Ref: CodeBuildProjectLogGroup
+          Status: ENABLED
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      Source:
+        BuildSpec: |
+          version: 0.2
+          env:
+            parameter-store:
+              TERRAFORM_PARAMETERS: "${PARAMETERS_PATH}/tfvars"
+          phases:
+            install:
+              runtime-versions:
+                python: 3.9
+              commands:
+                - echo "Installing Terraform"
+                - curl -O https://releases.hashicorp.com/terraform/${TFVERSION}/terraform_${TFVERSION}_linux_amd64.zip
+                - unzip terraform_${TFVERSION}_linux_amd64.zip -d tmp/
+                - sudo mv tmp/terraform /usr/local/bin/
+                - terraform --version
+
+            pre_build:
+              commands:
+                - echo "PreBuild Phase"
+                - PROJECT_ROOT=$(pwd)
+                - TF_BACKEND_KEY="${PROJECT_ID}/${APPLICATION_ID}/${ENV}/${REGION}/terraform.tfstate"
+                
+                - # TERRAFORM BACKEND
+                - sed -i "s|<AWS_DEPLOYMENT_ROLE>|${DEPLOYMENT_ROLE}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_REGION>|${REGION}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_BACKEND_REGION>|${AWS_BACKEND_REGION}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_BACKEND_ROLE>|${BACKEND_ROLE}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_STATE_BUCKET>|${S3_TERRAFORM_BACKEND}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<TF_STATE_PATH>|${TF_BACKEND_KEY}|g" ${PROJECT_ROOT}/backend.s3.tf
+
+                - # TERRAFORM TFVARS
+                - echo "${TERRAFORM_PARAMETERS}" > ${PROJECT_ROOT}/terraform.tfvars.json
+
+            build:
+              commands:
+                - echo "Building Infrastructure With Terraform"
+                - terraform init
+                - terraform fmt -recursive
+                - terraform validate
+                - 'if [ "$ACTIONTYPE" = "deploy" ]; then terraform plan -lock-timeout=300s -var-file=terraform.tfvars.json -out tfplan.out && terraform apply -lock-timeout=300s -auto-approve tfplan.out; else terraform destroy -lock-timeout=300s -var-file=terraform.tfvars.json -auto-approve; fi'
+        Type: CODEPIPELINE
+
+  CodeBuildProjectLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName:
+        !Sub /aws/codebuild/${ProjectId}-${ApplicationId}-build-logs-${DefaultStage}
+      LogGroupClass: STANDARD
+      RetentionInDays:
+        Ref: CloudWatchLogRetentionInDays
+
+  # ????????????????????????????????????????????
+  # AWS Build Project Dev Apply (Manual Approval)
+  # ????????????????????????????????????????????
+
+  CodeBuildProjectDevApply:
+    Condition: IsManualApprovalEnabledDev
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${DefaultStage}-apply'
+      Artifacts:
+        Type: CODEPIPELINE
+      Description:
+        !Sub 'CodeBuild project for applying ${ProjectId}-${ApplicationId}-${DefaultStage}'
+      EncryptionKey:
+        !GetAtt KmsKey.KeyId
+      Environment:
+        ComputeType: !Ref ComputeType
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+        ImagePullCredentialsType: 'CODEBUILD'
+        PrivilegedMode: false
+        Type: LINUX_CONTAINER
+        EnvironmentVariables:
+          - Name: PROJECT_ID
+            Type: PLAINTEXT
+            Value: !Ref ProjectId
+          - Name: APPLICATION_ID
+            Type: PLAINTEXT
+            Value: !Ref ApplicationId
+          - Name: ENV
+            Type: PLAINTEXT
+            Value: !Ref DefaultStage
+          - Name: AWS_ACCOUNT_ID
+            Type: PLAINTEXT
+            Value: !Ref AWS::AccountId
+          - Name: S3_TERRAFORM_BACKEND
+            Type: PLAINTEXT
+            Value: !Ref BackendTFBucket
+          - Name: DEPLOYMENT_ROLE
+            Type: PLAINTEXT
+            Value: !Sub "arn:${AWS::Partition}:iam::${DevAccountID}:role/${DeploymentExecutionRoleName}"
+          - Name: BACKEND_ROLE
+            Type: PLAINTEXT
+            Value: !GetAtt BackendRole.Arn
+          - Name: GIT_REPOSITORY_NAME
+            Type: PLAINTEXT
+            Value: !If
+              - UseCodeCommit
+              - !GetAtt CodeCommitRepository.Name
+              - !Ref RepositoryName
+          - Name: GIT_REPOSITORY_BRANCH
+            Type: PLAINTEXT
+            Value: !Ref DefaultStage
+          - Name: KMS_KEY_ID
+            Type: PLAINTEXT
+            Value: !GetAtt KmsKey.KeyId
+          - Name: CODEPIPELINE_S3_BUCKET
+            Type: PLAINTEXT
+            Value: !Ref ArtifactBucket
+          - Name: BUILD_OUTPUT_DIRECTORY
+            Type: PLAINTEXT
+            Value: build
+          - Name: PARAMETERS_PATH
+            Type: PLAINTEXT
+            Value: !Sub /${ProjectId}/${ApplicationId}/${DefaultStage}/parameters
+          - Name: REGION
+            Type: PLAINTEXT
+            Value: !Ref TargetedRegion
+          - Name: AWS_BACKEND_REGION
+            Type: PLAINTEXT
+            Value: !Ref AWS::Region
+          - Name: ACTIONTYPE
+            Type: PLAINTEXT
+            Value: !Ref ActionTypeDev
+          - Name: TFVERSION
+            Type: PLAINTEXT
+            Value: !Ref TFVersion
+      LogsConfig:
+        CloudWatchLogs:
+          GroupName: !Ref CodeBuildProjectLogGroupDevApply
+          Status: ENABLED
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      Source:
+        BuildSpec: |
+          version: 0.2
+          env:
+            parameter-store:
+              TERRAFORM_PARAMETERS: "${PARAMETERS_PATH}/tfvars"
+          phases:
+            install:
+              runtime-versions:
+                python: 3.9
+              commands:
+                - echo "Installing Terraform"
+                - curl -O https://releases.hashicorp.com/terraform/${TFVERSION}/terraform_${TFVERSION}_linux_amd64.zip
+                - unzip terraform_${TFVERSION}_linux_amd64.zip -d tmp/
+                - sudo mv tmp/terraform /usr/local/bin/
+                - terraform --version
+            pre_build:
+              commands:
+                - echo "PreBuild Phase"
+                - PROJECT_ROOT=$(pwd)
+                - TF_BACKEND_KEY="${PROJECT_ID}/${APPLICATION_ID}/${ENV}/${REGION}/terraform.tfstate"
+                - sed -i "s|<AWS_DEPLOYMENT_ROLE>|${DEPLOYMENT_ROLE}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_REGION>|${REGION}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_BACKEND_REGION>|${AWS_BACKEND_REGION}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_BACKEND_ROLE>|${BACKEND_ROLE}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_STATE_BUCKET>|${S3_TERRAFORM_BACKEND}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<TF_STATE_PATH>|${TF_BACKEND_KEY}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - echo "${TERRAFORM_PARAMETERS}" > ${PROJECT_ROOT}/terraform.tfvars.json
+                - cat ${PROJECT_ROOT}/provider.tf
+                - cat ${PROJECT_ROOT}/backend.s3.tf
+                - cat ${PROJECT_ROOT}/terraform.tfvars.json
+            build:
+              commands:
+                - echo "Applying Infrastructure With Terraform"
+                - terraform init
+                - terraform validate
+                - 'if [ "$ACTIONTYPE" = "deploy" ]; then terraform plan -lock-timeout=300s -var-file=terraform.tfvars.json -out tfplan.out && terraform apply -lock-timeout=300s -auto-approve tfplan.out; else terraform destroy -lock-timeout=300s -var-file=terraform.tfvars.json -auto-approve; fi'
+        Type: CODEPIPELINE
+
+  CodeBuildProjectLogGroupDevApply:
+    Condition: IsManualApprovalEnabledDev
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName:
+        !Sub /aws/codebuild/${ProjectId}-${ApplicationId}-build-logs-${DefaultStage}-apply
+      LogGroupClass: STANDARD
+      RetentionInDays:
+        Ref: CloudWatchLogRetentionInDays
+
+  # ????????????????????????????????????????????
+  # S3 Bucket for Artifacts for Test Environment
+  # ????????????????????????????????????????????
+
+  ArtifactBucketTest:
+    Condition: CreateTestEnvironment
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "codepipeline-${ProjectId}-${ApplicationId}-${TestStage}"
+
+  S3BucketPolicyArtifactsTest:
+    Condition: CreateTestEnvironment
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucketTest
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAccountARootAccess
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt ArtifactBucketTest.Arn
+              - !Sub ${ArtifactBucketTest.Arn}/*
+          - Sid: AllowAccountBRoleAccessTest
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:root"
+            Action:
+              - "s3:GetObject"
+              - "s3:PutObject"
+            Resource:
+              - !Sub "${ArtifactBucketTest.Arn}/*"
+              - !Sub "${ArtifactBucketTest.Arn}"
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:role/${DeploymentExecutionRoleName}"
+  
+  # ?????????????????????
+  # AWS CodePipeline Test
+  # ?????????????????????
+
+  CodePipelineTest:
+    Condition: CreateTestEnvironment
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      PipelineType: 'V2'
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${TestStage}'
+      RoleArn: !GetAtt CodePipelineRole.Arn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucketTest
+        EncryptionKey:
+          Type: 'KMS'
+          Id:
+            !GetAtt KmsKey.KeyId
+      Stages:
+        - Name: Source
+          Actions:
+            - !If
+              - UseCodeCommit
+              - Name: GetSourceCode
+                ActionTypeId:
+                  Category: Source
+                  Owner: AWS
+                  Provider: CodeCommit
+                  Version: '1'
+                Configuration:
+                  RepositoryName: !GetAtt CodeCommitRepository.Name
+                  BranchName: !Ref TestStage
+                  PollForSourceChanges: false
+                OutputArtifacts:
+                  - Name: SourceArtifact
+              - Name: GetSourceCode
+                ActionTypeId:
+                  Category: Source
+                  Owner: AWS
+                  Provider: CodeStarSourceConnection
+                  Version: '1'
+                Configuration:
+                  ConnectionArn: !Ref CodeConnectionArn
+                  FullRepositoryId: !Ref RepositoryName
+                  BranchName: !Ref TestStage
+                  OutputArtifactFormat: CODEBUILD_CLONE_REF
+                  DetectChanges: !Ref DetectChangesTest
+                OutputArtifacts:
+                  - Name: SourceArtifact
+        - Name: Build
+          Actions:
+            - Name: BuildActionPlan
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: '1'
+              RunOrder: 1
+              Configuration:
+                ProjectName: !Ref CodeBuildProjectTest
+              InputArtifacts:
+                - Name: SourceArtifact
+              OutputArtifacts:
+                - Name: BuildArtifact
+            - Fn::If:
+                - IsManualApprovalEnabledTest
+                - Name: ManualApproval
+                  ActionTypeId:
+                    Category: Approval
+                    Owner: AWS
+                    Provider: Manual
+                    Version: 1
+                  RunOrder: 2
+                  Configuration:
+                    NotificationArn: !Ref PipelineApprovalTopicTest
+                    CustomData: "Please approve deployment to test environment"
+                - !Ref AWS::NoValue
+            - Fn::If:
+                - IsManualApprovalEnabledTest
+                - Name: BuildActionApply
+                  ActionTypeId:
+                    Category: Build
+                    Owner: AWS
+                    Provider: CodeBuild
+                    Version: '1'
+                  RunOrder: 3
+                  Configuration:
+                    ProjectName: !Ref CodeBuildProjectTestApply
+                  InputArtifacts:
+                    - Name: SourceArtifact
+                - !Ref AWS::NoValue
+
+  # ??????????????????????
+  # AWS Build Project Test
+  # ??????????????????????
+
+  CodeBuildProjectTest:
+    Condition: CreateTestEnvironment
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${TestStage}'
+      Artifacts:
+        Type: CODEPIPELINE
+      Description:
+        !Sub 'CodeBuild project for building ${ProjectId}-${ApplicationId}-${TestStage}'
+      EncryptionKey:
+        !GetAtt KmsKey.KeyId
+      Environment:
+        ComputeType: !Ref ComputeType
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+        ImagePullCredentialsType: 'CODEBUILD'
+        PrivilegedMode: false
+        Type: LINUX_CONTAINER
+        EnvironmentVariables:
+          - Name: PROJECT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ProjectId
+          - Name: APPLICATION_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ApplicationId
+          - Name: ENV
+            Type: PLAINTEXT
+            Value:
+              Ref: TestStage
+          - Name: AWS_ACCOUNT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: AWS::AccountId
+          - Name: S3_TERRAFORM_BACKEND
+            Type: PLAINTEXT
+            Value:
+              Ref: BackendTFBucket
+          - Name: DEPLOYMENT_ROLE
+            Type: PLAINTEXT
+            Value: !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:role/${DeploymentExecutionRoleName}"
+          - Name: BACKEND_ROLE
+            Type: PLAINTEXT
+            Value:
+              !GetAtt BackendRole.Arn
+          - Name: GIT_REPOSITORY_NAME
+            Type: PLAINTEXT
+            Value: !If
+              - UseCodeCommit
+              - !GetAtt CodeCommitRepository.Name
+              - !Ref RepositoryName
+          - Name: GIT_REPOSITORY_BRANCH
+            Type: PLAINTEXT
+            Value: !Ref TestStage
+          - Name: KMS_KEY_ID
+            Type: PLAINTEXT
+            Value:
+              !GetAtt KmsKey.KeyId
+          - Name: CODEPIPELINE_S3_BUCKET
+            Type: PLAINTEXT
+            Value:
+              !Ref ArtifactBucketTest
+          - Name: BUILD_OUTPUT_DIRECTORY
+            Type: PLAINTEXT
+            Value:
+              build
+          - Name: PARAMETERS_PATH
+            Type: PLAINTEXT
+            Value: !Sub /${ProjectId}/${ApplicationId}/${TestStage}/parameters
+          - Name: REGION
+            Type: PLAINTEXT
+            Value: !Ref TargetedRegion
+          - Name: AWS_BACKEND_REGION
+            Type: PLAINTEXT
+            Value: !Ref AWS::Region
+          - Name: ACTIONTYPE
+            Type: PLAINTEXT
+            Value: !Ref ActionTypeTest
+      LogsConfig:
+        CloudWatchLogs:
+          GroupName:
+            Ref: CodeBuildProjectLogGroupTest
+          Status: ENABLED
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      Source:
+        BuildSpec: |
+          version: 0.2
+          env:
+            parameter-store:
+              TERRAFORM_PARAMETERS: "${PARAMETERS_PATH}/tfvars"
+          phases:
+            install:
+              runtime-versions:
+                python: 3.9
+              commands:
+                - echo "Installing Terraform"
+                - curl -O https://releases.hashicorp.com/terraform/${TFVERSION}/terraform_${TFVERSION}_linux_amd64.zip
+                - unzip terraform_${TFVERSION}_linux_amd64.zip -d tmp/
+                - sudo mv tmp/terraform /usr/local/bin/
+                - terraform --version
+
+            pre_build:
+              commands:
+                - echo "PreBuild Phase"
+                - PROJECT_ROOT=$(pwd)
+                - TF_BACKEND_KEY="${PROJECT_ID}/${APPLICATION_ID}/${ENV}/${REGION}/terraform.tfstate"
+                
+                - # TERRAFORM BACKEND
+                - sed -i "s|<AWS_DEPLOYMENT_ROLE>|${DEPLOYMENT_ROLE}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_REGION>|${REGION}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_BACKEND_REGION>|${AWS_BACKEND_REGION}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_BACKEND_ROLE>|${BACKEND_ROLE}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_STATE_BUCKET>|${S3_TERRAFORM_BACKEND}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<TF_STATE_PATH>|${TF_BACKEND_KEY}|g" ${PROJECT_ROOT}/backend.s3.tf
+
+                - # TERRAFORM TFVARS
+                - echo "${TERRAFORM_PARAMETERS}" > ${PROJECT_ROOT}/terraform.tfvars.json
+
+            build:
+              commands:
+                - echo "Building Infrastructure With Terraform"
+                - terraform init
+                - terraform fmt -recursive
+                - terraform validate
+                
+                - 'if [ "$ACTIONTYPE" = "deploy" ]; then terraform plan -lock-timeout=300s -var-file=terraform.tfvars.json -out tfplan.out && terraform apply -lock-timeout=300s -auto-approve tfplan.out; else terraform destroy -lock-timeout=300s -var-file=terraform.tfvars.json -auto-approve; fi'
+        Type: CODEPIPELINE
+
+  CodeBuildProjectLogGroupTest:
+    Condition: CreateTestEnvironment
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName:
+        !Sub /aws/codebuild/${ProjectId}-${ApplicationId}-build-logs-${TestStage}
+      LogGroupClass: STANDARD
+      RetentionInDays:
+        Ref: CloudWatchLogRetentionInDays
+
+  # ????????????????????????????????????????????
+  # AWS Build Project Test Apply (Manual Approval)
+  # ????????????????????????????????????????????
+
+  CodeBuildProjectTestApply:
+    Condition: IsManualApprovalEnabledTest
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${TestStage}-apply'
+      Artifacts:
+        Type: CODEPIPELINE
+      Description:
+        !Sub 'CodeBuild project for applying ${ProjectId}-${ApplicationId}-${TestStage}'
+      EncryptionKey:
+        !GetAtt KmsKey.KeyId
+      Environment:
+        ComputeType: !Ref ComputeType
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+        ImagePullCredentialsType: 'CODEBUILD'
+        PrivilegedMode: false
+        Type: LINUX_CONTAINER
+        EnvironmentVariables:
+          - Name: PROJECT_ID
+            Type: PLAINTEXT
+            Value: !Ref ProjectId
+          - Name: APPLICATION_ID
+            Type: PLAINTEXT
+            Value: !Ref ApplicationId
+          - Name: ENV
+            Type: PLAINTEXT
+            Value: !Ref TestStage
+          - Name: AWS_ACCOUNT_ID
+            Type: PLAINTEXT
+            Value: !Ref AWS::AccountId
+          - Name: S3_TERRAFORM_BACKEND
+            Type: PLAINTEXT
+            Value: !Ref BackendTFBucket
+          - Name: DEPLOYMENT_ROLE
+            Type: PLAINTEXT
+            Value: !Sub "arn:${AWS::Partition}:iam::${TestAccountID}:role/${DeploymentExecutionRoleName}"
+          - Name: BACKEND_ROLE
+            Type: PLAINTEXT
+            Value: !GetAtt BackendRole.Arn
+          - Name: GIT_REPOSITORY_NAME
+            Type: PLAINTEXT
+            Value: !If
+              - UseCodeCommit
+              - !GetAtt CodeCommitRepository.Name
+              - !Ref RepositoryName
+          - Name: GIT_REPOSITORY_BRANCH
+            Type: PLAINTEXT
+            Value: !Ref TestStage
+          - Name: KMS_KEY_ID
+            Type: PLAINTEXT
+            Value: !GetAtt KmsKey.KeyId
+          - Name: CODEPIPELINE_S3_BUCKET
+            Type: PLAINTEXT
+            Value: !Ref ArtifactBucketTest
+          - Name: BUILD_OUTPUT_DIRECTORY
+            Type: PLAINTEXT
+            Value: build
+          - Name: PARAMETERS_PATH
+            Type: PLAINTEXT
+            Value: !Sub /${ProjectId}/${ApplicationId}/${TestStage}/parameters
+          - Name: REGION
+            Type: PLAINTEXT
+            Value: !Ref TargetedRegion
+          - Name: AWS_BACKEND_REGION
+            Type: PLAINTEXT
+            Value: !Ref AWS::Region
+          - Name: ACTIONTYPE
+            Type: PLAINTEXT
+            Value: !Ref ActionTypeTest
+          - Name: TFVERSION
+            Type: PLAINTEXT
+            Value: !Ref TFVersion
+      LogsConfig:
+        CloudWatchLogs:
+          GroupName: !Ref CodeBuildProjectLogGroupTestApply
+          Status: ENABLED
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      Source:
+        BuildSpec: |
+          version: 0.2
+          env:
+            parameter-store:
+              TERRAFORM_PARAMETERS: "${PARAMETERS_PATH}/tfvars"
+          phases:
+            install:
+              runtime-versions:
+                python: 3.9
+              commands:
+                - echo "Installing Terraform"
+                - curl -O https://releases.hashicorp.com/terraform/${TFVERSION}/terraform_${TFVERSION}_linux_amd64.zip
+                - unzip terraform_${TFVERSION}_linux_amd64.zip -d tmp/
+                - sudo mv tmp/terraform /usr/local/bin/
+                - terraform --version
+            pre_build:
+              commands:
+                - echo "PreBuild Phase"
+                - PROJECT_ROOT=$(pwd)
+                - TF_BACKEND_KEY="${PROJECT_ID}/${APPLICATION_ID}/${ENV}/${REGION}/terraform.tfstate"
+                - sed -i "s|<AWS_DEPLOYMENT_ROLE>|${DEPLOYMENT_ROLE}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_REGION>|${REGION}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_BACKEND_REGION>|${AWS_BACKEND_REGION}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_BACKEND_ROLE>|${BACKEND_ROLE}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_STATE_BUCKET>|${S3_TERRAFORM_BACKEND}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<TF_STATE_PATH>|${TF_BACKEND_KEY}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - echo "${TERRAFORM_PARAMETERS}" > ${PROJECT_ROOT}/terraform.tfvars.json
+            build:
+              commands:
+                - echo "Applying Infrastructure With Terraform"
+                - terraform init
+                - terraform validate
+                - 'if [ "$ACTIONTYPE" = "deploy" ]; then terraform plan -lock-timeout=300s -var-file=terraform.tfvars.json -out tfplan.out && terraform apply -lock-timeout=300s -auto-approve tfplan.out; else terraform destroy -lock-timeout=300s -var-file=terraform.tfvars.json -auto-approve; fi'
+        Type: CODEPIPELINE
+
+  CodeBuildProjectLogGroupTestApply:
+    Condition: IsManualApprovalEnabledTest
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName:
+        !Sub /aws/codebuild/${ProjectId}-${ApplicationId}-build-logs-${TestStage}-apply
+      LogGroupClass: STANDARD
+      RetentionInDays:
+        Ref: CloudWatchLogRetentionInDays
+
+  # ????????????????????????????????????????????
+  # S3 Bucket for Artifacts for Prod Environment
+  # ????????????????????????????????????????????
+
+  ArtifactBucketProd:
+    Condition: CreateProdEnvironment
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "codepipeline-${ProjectId}-${ApplicationId}-${ProdStage}"
+
+  S3BucketPolicyArtifactsProd:
+    Condition: CreateProdEnvironment
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucketProd
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAccountARootAccess
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt ArtifactBucketProd.Arn
+              - !Sub "${ArtifactBucketProd.Arn}/*"
+          - !If
+            - ProdAccountIsDefined
+            - Sid: AllowAccountBRoleAccessProd
+              Effect: Allow
+              Principal:
+                AWS: !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:root"
+              Action:
+                - "s3:GetObject"
+                - "s3:PutObject"
+              Resource:
+                - !Sub "${ArtifactBucketProd.Arn}/*"
+                - !GetAtt ArtifactBucketProd.Arn
+              Condition:
+                ArnLike:
+                  aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:role/${DeploymentExecutionRoleName}"
+            - !Ref "AWS::NoValue"
+
+  # ???????????????????????
+  # AWS Pipeline Prod
+  # ???????????????????????
+
+  CodePipelineProd:
+    Condition: CreateProdEnvironment
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      PipelineType: 'V2'
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${ProdStage}'
+      RoleArn: !GetAtt CodePipelineRole.Arn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucketProd
+        EncryptionKey:
+          Type: 'KMS'
+          Id:
+            !GetAtt KmsKey.KeyId
+      Stages:
+        - Name: Source
+          Actions:
+            - !If
+              - UseCodeCommit
+              - Name: GetSourceCode
+                ActionTypeId:
+                  Category: Source
+                  Owner: AWS
+                  Provider: CodeCommit
+                  Version: '1'
+                Configuration:
+                  RepositoryName: !GetAtt CodeCommitRepository.Name
+                  BranchName: !Ref ProdStage
+                  PollForSourceChanges: false
+                OutputArtifacts:
+                  - Name: SourceArtifact
+              - Name: GetSourceCode
+                ActionTypeId:
+                  Category: Source
+                  Owner: AWS
+                  Provider: CodeStarSourceConnection
+                  Version: '1'
+                Configuration:
+                  ConnectionArn: !Ref CodeConnectionArn
+                  FullRepositoryId: !Ref RepositoryName
+                  BranchName: !Ref ProdStage
+                  OutputArtifactFormat: CODEBUILD_CLONE_REF
+                  DetectChanges: !Ref DetectChangesProd
+                OutputArtifacts:
+                  - Name: SourceArtifact
+        - Name: Build
+          Actions:
+            - Name: BuildActionPlan
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: '1'
+              RunOrder: 1
+              Configuration:
+                ProjectName: !Ref CodeBuildProjectProdPlan
+              InputArtifacts:
+                - Name: SourceArtifact
+              OutputArtifacts:
+                - Name: BuildArtifact          
+            - Fn::If:
+                - IsManualApprovalEnabled
+                - Name: ManualApproval
+                  ActionTypeId:
+                    Category: Approval
+                    Owner: AWS
+                    Provider: Manual
+                    Version: 1
+                  RunOrder: 2
+                  Configuration:
+                    NotificationArn: !Ref PipelineApprovalTopicProd
+                    CustomData: "Please approve deployment to test environment"                    
+                - !Ref AWS::NoValue            
+            - Fn::If:
+                - IsManualApprovalEnabled
+                - Name: BuildActionApply
+                  ActionTypeId:
+                    Category: Build
+                    Owner: AWS
+                    Provider: CodeBuild
+                    Version: '1'
+                  RunOrder: 3
+                  Configuration:
+                    ProjectName: !Ref CodeBuildProjectProdApply
+                  InputArtifacts:
+                    - Name: SourceArtifact
+                - !Ref AWS::NoValue  
+
+
+  # ???????????????????????
+  # AWS Build Project Prod
+  # ???????????????????????
+
+  CodeBuildProjectProdPlan:
+    Condition: CreateProdEnvironment
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${ProdStage}-plan'
+      Artifacts:
+        Type: CODEPIPELINE
+      Description:
+        !Sub 'CodeBuild project for building ${ProjectId}-${ApplicationId}-${ProdStage}'
+      EncryptionKey:
+        !GetAtt KmsKey.KeyId
+      Environment:
+        ComputeType: !Ref ComputeType
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+        ImagePullCredentialsType: 'CODEBUILD'
+        PrivilegedMode: false
+        Type: LINUX_CONTAINER
+        EnvironmentVariables:
+          - Name: PROJECT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ProjectId
+          - Name: APPLICATION_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ApplicationId
+          - Name: ENV
+            Type: PLAINTEXT
+            Value:
+              Ref: ProdStage
+          - Name: AWS_ACCOUNT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: AWS::AccountId
+          - Name: S3_TERRAFORM_BACKEND
+            Type: PLAINTEXT
+            Value:
+              Ref: BackendTFBucket
+          - Name: DEPLOYMENT_ROLE
+            Type: PLAINTEXT
+            Value: !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:role/${DeploymentExecutionRoleName}"
+          - Name: BACKEND_ROLE
+            Type: PLAINTEXT
+            Value:
+              !GetAtt BackendRole.Arn
+          - Name: GIT_REPOSITORY_NAME
+            Type: PLAINTEXT
+            Value: !If
+              - UseCodeCommit
+              - !GetAtt CodeCommitRepository.Name
+              - !Ref RepositoryName
+          - Name: GIT_REPOSITORY_BRANCH
+            Type: PLAINTEXT
+            Value: !Ref ProdStage
+          - Name: KMS_KEY_ID
+            Type: PLAINTEXT
+            Value:
+              !GetAtt KmsKey.KeyId
+          - Name: CODEPIPELINE_S3_BUCKET
+            Type: PLAINTEXT
+            Value:
+              !Ref ArtifactBucketProd
+          - Name: BUILD_OUTPUT_DIRECTORY
+            Type: PLAINTEXT
+            Value:
+              build
+          - Name: PARAMETERS_PATH
+            Type: PLAINTEXT
+            Value: !Sub /${ProjectId}/${ApplicationId}/${ProdStage}/parameters
+          - Name: ACTIONTYPE
+            Type: PLAINTEXT
+            Value: !Ref ActionTypeProd
+          - Name: AWS_BACKEND_REGION
+            Type: PLAINTEXT
+            Value: !Ref AWS::Region
+      LogsConfig:
+        CloudWatchLogs:
+          GroupName:
+            Ref: CodeBuildProjectLogGroupProdPlan
+          Status: ENABLED
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      Source:
+        BuildSpec: |
+          version: 0.2
+          env:
+            parameter-store:
+              TERRAFORM_PARAMETERS: "${PARAMETERS_PATH}/tfvars"
+          phases:
+            install:
+              runtime-versions:
+                python: 3.9
+              commands:
+                - echo "Installing Terraform"
+                - curl -O https://releases.hashicorp.com/terraform/${TFVERSION}/terraform_${TFVERSION}_linux_amd64.zip
+                - unzip terraform_${TFVERSION}_linux_amd64.zip -d tmp/
+                - sudo mv tmp/terraform /usr/local/bin/
+                - terraform --version
+
+            pre_build:
+              commands:
+                - echo "PreBuild Phase"
+                - PROJECT_ROOT=$(pwd)
+                - TF_BACKEND_KEY="${PROJECT_ID}/${APPLICATION_ID}/${ENV}/${REGION}/terraform.tfstate"
+                
+                - # TERRAFORM BACKEND
+                - sed -i "s|<AWS_DEPLOYMENT_ROLE>|${DEPLOYMENT_ROLE}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_REGION>|${REGION}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_BACKEND_REGION>|${AWS_BACKEND_REGION}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_BACKEND_ROLE>|${BACKEND_ROLE}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_STATE_BUCKET>|${S3_TERRAFORM_BACKEND}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<TF_STATE_PATH>|${TF_BACKEND_KEY}|g" ${PROJECT_ROOT}/backend.s3.tf
+
+                - # TERRAFORM TFVARS
+                - echo "${TERRAFORM_PARAMETERS}" > ${PROJECT_ROOT}/terraform.tfvars.json
+
+            build:
+              commands:
+                - echo "Building Infrastructure With Terraform"
+                - terraform init
+                - terraform fmt -recursive
+                - terraform validate
+                
+                - 'if [ "$ACTIONTYPE" = "deploy" ]; then terraform plan -lock-timeout=300s -var-file=terraform.tfvars.json -out tfplan.out && terraform apply -lock-timeout=300s -auto-approve tfplan.out; else terraform destroy -lock-timeout=300s -var-file=terraform.tfvars.json -auto-approve; fi'
+        Type: CODEPIPELINE
+
+  CodeBuildProjectProdApply:
+    Condition: IsManualApprovalEnabledAndProd
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${ProjectId}-${ApplicationId}-build-${ProdStage}-apply'
+      Artifacts:
+        Type: CODEPIPELINE
+      Description:
+        !Sub 'CodeBuild project for building ${ProjectId}-${ApplicationId}-${ProdStage}'
+      EncryptionKey:
+        !GetAtt KmsKey.KeyId
+      Environment:
+        ComputeType: !Ref ComputeType
+        Image: aws/codebuild/amazonlinux2-x86_64-standard:5.0
+        ImagePullCredentialsType: 'CODEBUILD'
+        PrivilegedMode: false
+        Type: LINUX_CONTAINER
+        EnvironmentVariables:
+          - Name: PROJECT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ProjectId
+          - Name: APPLICATION_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: ApplicationId
+          - Name: ENV
+            Type: PLAINTEXT
+            Value:
+              Ref: ProdStage
+          - Name: AWS_ACCOUNT_ID
+            Type: PLAINTEXT
+            Value:
+              Ref: AWS::AccountId
+          - Name: S3_TERRAFORM_BACKEND
+            Type: PLAINTEXT
+            Value:
+              Ref: BackendTFBucket
+          - Name: DEPLOYMENT_ROLE
+            Type: PLAINTEXT
+            Value: !Sub "arn:${AWS::Partition}:iam::${ProdAccountID}:role/${DeploymentExecutionRoleName}"
+          - Name: BACKEND_ROLE
+            Type: PLAINTEXT
+            Value:
+              !GetAtt BackendRole.Arn
+          - Name: GIT_REPOSITORY_NAME
+            Type: PLAINTEXT
+            Value: !If
+              - UseCodeCommit
+              - !GetAtt CodeCommitRepository.Name
+              - !Ref RepositoryName
+          - Name: GIT_REPOSITORY_BRANCH
+            Type: PLAINTEXT
+            Value: !Ref ProdStage
+          - Name: KMS_KEY_ID
+            Type: PLAINTEXT
+            Value:
+              !GetAtt KmsKey.KeyId
+          - Name: CODEPIPELINE_S3_BUCKET
+            Type: PLAINTEXT
+            Value:
+              !Ref ArtifactBucketProd
+          - Name: BUILD_OUTPUT_DIRECTORY
+            Type: PLAINTEXT
+            Value:
+              build
+          - Name: PARAMETERS_PATH
+            Type: PLAINTEXT
+            Value: !Sub /${ProjectId}/${ApplicationId}/${ProdStage}/parameters
+          - Name: AWS_BACKEND_REGION
+            Type: PLAINTEXT
+            Value: !Ref AWS::Region
+      LogsConfig:
+        CloudWatchLogs:
+          GroupName:
+            Ref: CodeBuildProjectLogGroupProdApply
+          Status: ENABLED
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      Source:
+        BuildSpec: |
+          version: 0.2
+          env:
+            parameter-store:
+              TERRAFORM_PARAMETERS: "${PARAMETERS_PATH}/tfvars"
+          phases:
+            install:
+              runtime-versions:
+                python: 3.9
+              commands:
+                - echo "Installing Terraform"
+                - curl -O https://releases.hashicorp.com/terraform/${TFVERSION}/terraform_${TFVERSION}_linux_amd64.zip
+                - unzip terraform_${TFVERSION}_linux_amd64.zip -d tmp/
+                - sudo mv tmp/terraform /usr/local/bin/
+                - terraform --version
+
+            pre_build:
+              commands:
+                - echo "PreBuild Phase"
+                - PROJECT_ROOT=$(pwd)
+                - TF_BACKEND_KEY="${PROJECT_ID}/${APPLICATION_ID}/${ENV}/${REGION}/terraform.tfstate"
+                
+                - # TERRAFORM BACKEND
+                - sed -i "s|<AWS_DEPLOYMENT_ROLE>|${DEPLOYMENT_ROLE}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_REGION>|${REGION}|g" ${PROJECT_ROOT}/provider.tf
+                - sed -i "s|<AWS_BACKEND_REGION>|${AWS_BACKEND_REGION}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_BACKEND_ROLE>|${BACKEND_ROLE}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<AWS_STATE_BUCKET>|${S3_TERRAFORM_BACKEND}|g" ${PROJECT_ROOT}/backend.s3.tf
+                - sed -i "s|<TF_STATE_PATH>|${TF_BACKEND_KEY}|g" ${PROJECT_ROOT}/backend.s3.tf
+
+                - # TERRAFORM TFVARS
+                - echo "${TERRAFORM_PARAMETERS}" > ${PROJECT_ROOT}/terraform.tfvars.json
+
+            build:
+              commands:
+                - echo "Applying Infrastructure With Terraform"
+                - terraform init
+                - terraform validate
+                - 'if [ "$ACTIONTYPE" = "deploy" ]; then terraform plan -lock-timeout=300s -var-file=terraform.tfvars.json -out tfplan.out && terraform apply -lock-timeout=300s -auto-approve tfplan.out; else terraform destroy -lock-timeout=300s -var-file=terraform.tfvars.json -auto-approve; fi'
+      
+        Type: CODEPIPELINE
+
+  CodeBuildProjectLogGroupProdPlan:
+    Condition: CreateProdEnvironment
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName:
+        !Sub /aws/codebuild/${ProjectId}-${ApplicationId}-build-logs-${ProdStage}-plan
+      LogGroupClass: STANDARD
+      RetentionInDays:
+        Ref: CloudWatchLogRetentionInDays
+
+  CodeBuildProjectLogGroupProdApply:
+    Condition: IsManualApprovalEnabledAndProd
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName:
+        !Sub /aws/codebuild/${ProjectId}-${ApplicationId}-build-logs-${ProdStage}-apply
+      LogGroupClass: STANDARD
+      RetentionInDays:
+        Ref: CloudWatchLogRetentionInDays
+
+  # ????????????????????????????????????????????
+  # EventBridge Rules for CodeCommit (detect changes)
+  # ????????????????????????????????????????????
+
+  EventBridgeCodeCommitRole:
+    Type: AWS::IAM::Role
+    Condition: UseCodeCommit
+    Properties:
+      RoleName: !Sub ${ProjectId}-${ApplicationId}-eventbridge-codecommit-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StartPipelineExecution
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - codepipeline:StartPipelineExecution
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${CodePipeline}"
+                  - !If
+                    - CreateTestEnvironment
+                    - !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${CodePipelineTest}"
+                    - !Ref AWS::NoValue
+                  - !If
+                    - CreateProdEnvironment
+                    - !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${CodePipelineProd}"
+                    - !Ref AWS::NoValue
+
+  EventBridgeRuleCodeCommitDev:
+    Type: AWS::Events::Rule
+    Condition: UseCodeCommit
+    Properties:
+      Name: !Sub ${ProjectId}-${ApplicationId}-codecommit-${DefaultStage}
+      Description: !Sub "Trigger Dev pipeline on push to ${DefaultStage} branch"
+      EventPattern:
+        source:
+          - aws.codecommit
+        detail-type:
+          - "CodeCommit Repository State Change"
+        resources:
+          - !GetAtt CodeCommitRepository.Arn
+        detail:
+          event:
+            - referenceCreated
+            - referenceUpdated
+          referenceType:
+            - branch
+          referenceName:
+            - !Ref DefaultStage
+      State: ENABLED
+      Targets:
+        - Arn: !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${CodePipeline}"
+          Id: DevPipelineTarget
+          RoleArn: !GetAtt EventBridgeCodeCommitRole.Arn
+
+  EventBridgeRuleCodeCommitTest:
+    Type: AWS::Events::Rule
+    Condition: UseCodeCommitAndTest
+    Properties:
+      Name: !Sub ${ProjectId}-${ApplicationId}-codecommit-${TestStage}
+      Description: !Sub "Trigger Test pipeline on push to ${TestStage} branch"
+      EventPattern:
+        source:
+          - aws.codecommit
+        detail-type:
+          - "CodeCommit Repository State Change"
+        resources:
+          - !GetAtt CodeCommitRepository.Arn
+        detail:
+          event:
+            - referenceCreated
+            - referenceUpdated
+          referenceType:
+            - branch
+          referenceName:
+            - !Ref TestStage
+      State: ENABLED
+      Targets:
+        - Arn: !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${CodePipelineTest}"
+          Id: TestPipelineTarget
+          RoleArn: !GetAtt EventBridgeCodeCommitRole.Arn
+
+  EventBridgeRuleCodeCommitProd:
+    Type: AWS::Events::Rule
+    Condition: UseCodeCommitAndProd
+    Properties:
+      Name: !Sub ${ProjectId}-${ApplicationId}-codecommit-${ProdStage}
+      Description: !Sub "Trigger Prod pipeline on push to ${ProdStage} branch"
+      EventPattern:
+        source:
+          - aws.codecommit
+        detail-type:
+          - "CodeCommit Repository State Change"
+        resources:
+          - !GetAtt CodeCommitRepository.Arn
+        detail:
+          event:
+            - referenceCreated
+            - referenceUpdated
+          referenceType:
+            - branch
+          referenceName:
+            - !Ref ProdStage
+      State: ENABLED
+      Targets:
+        - Arn: !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${CodePipelineProd}"
+          Id: ProdPipelineTarget
+          RoleArn: !GetAtt EventBridgeCodeCommitRole.Arn
+
+  # ????????????????????????????????????????????
+  # Protect your Resources
+  # ????????????????????????????????????????????
+
+  KmsKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: 'Delete'
+    UpdateReplacePolicy: 'Delete'
+    Properties:
+      Description: "KMS key for encrypting S3 bucket"
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action:
+              - 'kms:Create*'
+              - 'kms:Describe*'
+              - 'kms:Enable*'
+              - 'kms:List*'
+              - 'kms:Put*'
+              - 'kms:Update*'
+              - 'kms:Revoke*'
+              - 'kms:Disable*'
+              - 'kms:Get*'
+              - 'kms:Delete*'
+              - 'kms:ScheduleKeyDeletion'
+              - 'kms:CancelKeyDeletion'
+              - 'kms:ReplicateKey'
+              - 'kms:TagResource'
+              - 'kms:UnTagResource'
+              - 'kms:ListAliases'
+            Resource: "*"
+          - Sid: 'Allow use of the key from Deployment Accounts'
+            Effect: 'Allow'
+            Principal:
+              AWS:
+                - Fn::If:
+                    - DevAccountIsDefined
+                    - !Sub arn:${AWS::Partition}:iam::${DevAccountID}:root
+                    - Ref: AWS::NoValue
+                - Fn::If:
+                    - TestAccountIsDefined
+                    - !Sub arn:${AWS::Partition}:iam::${TestAccountID}:root
+                    - Ref: AWS::NoValue
+                - Fn::If:
+                    - ProdAccountIsDefined
+                    - !Sub arn:${AWS::Partition}:iam::${ProdAccountID}:root
+                    - Ref: AWS::NoValue
+            Action:
+              - 'kms:Encrypt'
+              - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey*'
+              - 'kms:DescribeKey'
+            Resource: '*'
+          - Sid: 'Allow use from CodeBuild and CodePipeline'
+            Effect: 'Allow'
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action:
+              - 'kms:Encrypt'
+              - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey*'
+              - 'kms:DescribeKey'
+            Resource: '*'
+            Condition:
+              ForAnyValue:ArnLike:
+                aws:PrincipalArn:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectId}-*-codebuild-role"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectId}-*-codepipeline-role"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AWSAdministratorAccess*"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:assumed-role/AWSReservedSSO_AWSAdministratorAccess*"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess*"                  
+          - Sid: 'Allow use from cloudwatch logs'
+            Effect: 'Allow'
+            Principal:
+              Service:
+                - !Sub 'logs.${AWS::Region}.amazonaws.com'
+            Action:
+              - 'kms:Encrypt'
+              - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey*'
+              - 'kms:DescribeKey'
+            Resource: '*'
+            Condition:
+              ArnEquals:
+                kms:EncryptionContext:aws:logs:arn: !GetAtt CodeBuildProjectLogGroup.Arn
+
+  KmsAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub "alias/${ProjectId}-${ApplicationId}-kms"
+      TargetKeyId: !Ref KmsKey
+
+# ???????????????????
+# Outputs
+# ???????????????????
+
+Outputs:
+  CodeCommitRepositoryCloneUrl:
+    Condition: UseCodeCommit
+    Description: HTTPS clone URL of the CodeCommit repository
+    Value: !GetAtt CodeCommitRepository.CloneUrlHttp
+  CodeCommitRepositoryArn:
+    Condition: UseCodeCommit
+    Description: ARN of the CodeCommit repository
+    Value: !GetAtt CodeCommitRepository.Arn
