@@ -20,7 +20,6 @@ module "eks_cluster" {
 
   tags = {
     Environment = var.environment
-    Project     = var.project_id
   }
 }
 
@@ -38,6 +37,5 @@ module "eks_addons" {
 
   tags = {
     Environment = var.environment
-    Project     = var.project_id
   }
 }
