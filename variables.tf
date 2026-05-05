@@ -83,3 +83,31 @@ variable "ebs_kms_key_arn" {
   description = "ARN of the KMS key used for EBS default encryption in the workload account"
   default     = ""
 }
+
+variable "sso_admin_role_name" {
+  type        = string
+  description = "Name of the SSO permission set role (without the random suffix)"
+  default     = "AWSReservedSSO_Fimpe-Administrator"
+}
+
+# ===========================
+# Optional Addons
+# ===========================
+
+variable "enable_cloudwatch_observability" {
+  type        = bool
+  description = "Enable CloudWatch Observability addon"
+  default     = false
+}
+
+variable "enable_ebs_csi_driver" {
+  type        = bool
+  description = "Enable EBS CSI Driver addon"
+  default     = false
+}
+
+variable "enable_efs_csi_driver" {
+  type        = bool
+  description = "Enable EFS CSI Driver addon"
+  default     = false
+}

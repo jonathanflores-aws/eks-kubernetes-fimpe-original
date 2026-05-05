@@ -59,6 +59,12 @@ variable "ebs_kms_key_arn" {
   default     = ""
 }
 
+variable "sso_admin_role_name" {
+  type        = string
+  description = "Name of the SSO permission set role (without the random suffix)"
+  default     = "AWSReservedSSO_Fimpe-Administrator"
+}
+
 variable "tags" {
   type        = map(string)
   description = "Tags to apply to resources"

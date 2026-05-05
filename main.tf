@@ -16,6 +16,7 @@ module "eks_cluster" {
   node_disk_size      = var.node_disk_size
   node_ami_type       = var.node_ami_type
   ebs_kms_key_arn     = var.ebs_kms_key_arn
+  sso_admin_role_name = var.sso_admin_role_name
   env                 = var.environment
 
   tags = {
@@ -30,10 +31,15 @@ module "eks_cluster" {
 module "eks_addons" {
   source = "./modules/eks-addons"
 
-  cluster_name   = module.eks_cluster.cluster_name
-  vpc_id         = var.vpc_id
+  cluster_name    = module.eks_cluster.cluster_name
+  cluster_version = var.cluster_version
+  vpc_id          = var.vpc_id
   alb_subnet_ids = var.alb_subnet_ids
   env            = var.environment
+
+  enable_cloudwatch_observability = var.enable_cloudwatch_observability
+  enable_ebs_csi_driver           = var.enable_ebs_csi_driver
+  enable_efs_csi_driver           = var.enable_efs_csi_driver
 
   tags = {
     Environment = var.environment

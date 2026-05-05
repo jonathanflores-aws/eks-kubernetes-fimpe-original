@@ -317,3 +317,189 @@ resource "aws_ec2_tag" "alb_subnets_cluster" {
   key         = "kubernetes.io/cluster/${var.cluster_name}"
   value       = "shared"
 }
+
+# ===========================
+# CloudWatch Observability Addon (optional)
+# ===========================
+
+data "aws_eks_addon_version" "cloudwatch_observability" {
+  count              = var.enable_cloudwatch_observability ? 1 : 0
+  addon_name         = "amazon-cloudwatch-observability"
+  kubernetes_version = var.cluster_version
+  most_recent        = true
+}
+
+resource "aws_iam_role" "cloudwatch_observability" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+  name  = "${var.cluster_name}-cloudwatch-observability-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "pods.eks.amazonaws.com"
+        }
+        Action = [
+          "sts:AssumeRole",
+          "sts:TagSession"
+        ]
+      }
+    ]
+  })
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "cloudwatch_observability" {
+  count      = var.enable_cloudwatch_observability ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+  role       = aws_iam_role.cloudwatch_observability[0].name
+}
+
+resource "aws_eks_pod_identity_association" "cloudwatch_observability" {
+  count           = var.enable_cloudwatch_observability ? 1 : 0
+  cluster_name    = var.cluster_name
+  namespace       = "amazon-cloudwatch"
+  service_account = "cloudwatch-agent"
+  role_arn        = aws_iam_role.cloudwatch_observability[0].arn
+
+  tags = var.tags
+}
+
+resource "aws_eks_addon" "cloudwatch_observability" {
+  count         = var.enable_cloudwatch_observability ? 1 : 0
+  cluster_name  = var.cluster_name
+  addon_name    = "amazon-cloudwatch-observability"
+  addon_version = data.aws_eks_addon_version.cloudwatch_observability[0].version
+
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+
+  depends_on = [aws_eks_pod_identity_association.cloudwatch_observability]
+}
+
+# ===========================
+# EBS CSI Driver Addon (optional)
+# ===========================
+
+data "aws_eks_addon_version" "ebs_csi_driver" {
+  count              = var.enable_ebs_csi_driver ? 1 : 0
+  addon_name         = "aws-ebs-csi-driver"
+  kubernetes_version = var.cluster_version
+  most_recent        = true
+}
+
+resource "aws_iam_role" "ebs_csi_driver" {
+  count = var.enable_ebs_csi_driver ? 1 : 0
+  name  = "${var.cluster_name}-ebs-csi-driver-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "pods.eks.amazonaws.com"
+        }
+        Action = [
+          "sts:AssumeRole",
+          "sts:TagSession"
+        ]
+      }
+    ]
+  })
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "ebs_csi_driver" {
+  count      = var.enable_ebs_csi_driver ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
+  role       = aws_iam_role.ebs_csi_driver[0].name
+}
+
+resource "aws_eks_pod_identity_association" "ebs_csi_driver" {
+  count           = var.enable_ebs_csi_driver ? 1 : 0
+  cluster_name    = var.cluster_name
+  namespace       = "kube-system"
+  service_account = "ebs-csi-controller-sa"
+  role_arn        = aws_iam_role.ebs_csi_driver[0].arn
+
+  tags = var.tags
+}
+
+resource "aws_eks_addon" "ebs_csi_driver" {
+  count         = var.enable_ebs_csi_driver ? 1 : 0
+  cluster_name  = var.cluster_name
+  addon_name    = "aws-ebs-csi-driver"
+  addon_version = data.aws_eks_addon_version.ebs_csi_driver[0].version
+
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+
+  depends_on = [aws_eks_pod_identity_association.ebs_csi_driver]
+}
+
+# ===========================
+# EFS CSI Driver Addon (optional)
+# ===========================
+
+data "aws_eks_addon_version" "efs_csi_driver" {
+  count              = var.enable_efs_csi_driver ? 1 : 0
+  addon_name         = "aws-efs-csi-driver"
+  kubernetes_version = var.cluster_version
+  most_recent        = true
+}
+
+resource "aws_iam_role" "efs_csi_driver" {
+  count = var.enable_efs_csi_driver ? 1 : 0
+  name  = "${var.cluster_name}-efs-csi-driver-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "pods.eks.amazonaws.com"
+        }
+        Action = [
+          "sts:AssumeRole",
+          "sts:TagSession"
+        ]
+      }
+    ]
+  })
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "efs_csi_driver" {
+  count      = var.enable_efs_csi_driver ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEFSCSIDriverPolicy"
+  role       = aws_iam_role.efs_csi_driver[0].name
+}
+
+resource "aws_eks_pod_identity_association" "efs_csi_driver" {
+  count           = var.enable_efs_csi_driver ? 1 : 0
+  cluster_name    = var.cluster_name
+  namespace       = "kube-system"
+  service_account = "efs-csi-controller-sa"
+  role_arn        = aws_iam_role.efs_csi_driver[0].arn
+
+  tags = var.tags
+}
+
+resource "aws_eks_addon" "efs_csi_driver" {
+  count         = var.enable_efs_csi_driver ? 1 : 0
+  cluster_name  = var.cluster_name
+  addon_name    = "aws-efs-csi-driver"
+  addon_version = data.aws_eks_addon_version.efs_csi_driver[0].version
+
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+
+  depends_on = [aws_eks_pod_identity_association.efs_csi_driver]
+}
