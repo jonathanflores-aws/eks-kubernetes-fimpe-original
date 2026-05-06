@@ -19,6 +19,12 @@ module "eks_cluster" {
   sso_admin_role_name = var.sso_admin_role_name
   env                 = var.environment
 
+  enable_log_api                = var.enable_log_api
+  enable_log_audit              = var.enable_log_audit
+  enable_log_authenticator      = var.enable_log_authenticator
+  enable_log_controller_manager = var.enable_log_controller_manager
+  enable_log_scheduler          = var.enable_log_scheduler
+
   tags = {
     Environment = var.environment
   }

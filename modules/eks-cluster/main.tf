@@ -70,6 +70,14 @@ resource "aws_eks_cluster" "this" {
     resources = ["secrets"]
   }
 
+  enabled_cluster_log_types = compact([
+    var.enable_log_api ? "api" : "",
+    var.enable_log_audit ? "audit" : "",
+    var.enable_log_authenticator ? "authenticator" : "",
+    var.enable_log_controller_manager ? "controllerManager" : "",
+    var.enable_log_scheduler ? "scheduler" : "",
+  ])
+
   tags = var.tags
 
   depends_on = [

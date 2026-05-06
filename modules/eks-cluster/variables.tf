@@ -65,6 +65,36 @@ variable "sso_admin_role_name" {
   default     = "AWSReservedSSO_Fimpe-Administrator"
 }
 
+variable "enable_log_api" {
+  type        = bool
+  description = "Enable EKS API server logs"
+  default     = false
+}
+
+variable "enable_log_audit" {
+  type        = bool
+  description = "Enable EKS audit logs"
+  default     = true
+}
+
+variable "enable_log_authenticator" {
+  type        = bool
+  description = "Enable EKS authenticator logs"
+  default     = true
+}
+
+variable "enable_log_controller_manager" {
+  type        = bool
+  description = "Enable EKS controller manager logs"
+  default     = false
+}
+
+variable "enable_log_scheduler" {
+  type        = bool
+  description = "Enable EKS scheduler logs"
+  default     = false
+}
+
 variable "tags" {
   type        = map(string)
   description = "Tags to apply to resources"
