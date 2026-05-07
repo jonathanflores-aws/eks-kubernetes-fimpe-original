@@ -95,6 +95,12 @@ variable "enable_log_scheduler" {
   default     = false
 }
 
+variable "cluster_log_retention_days" {
+  type        = number
+  description = "Number of days to retain EKS cluster logs in CloudWatch"
+  default     = 7
+}
+
 variable "tags" {
   type        = map(string)
   description = "Tags to apply to resources"

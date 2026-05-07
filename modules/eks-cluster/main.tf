@@ -86,6 +86,17 @@ resource "aws_eks_cluster" "this" {
 }
 
 # ===========================
+# CloudWatch Log Group for EKS Cluster
+# ===========================
+
+resource "aws_cloudwatch_log_group" "eks_cluster" {
+  name              = "/aws/eks/${var.cluster_name}/cluster"
+  retention_in_days = var.cluster_log_retention_days
+
+  tags = var.tags
+}
+
+# ===========================
 # KMS permissions for EBS encryption
 # ===========================
 
@@ -167,6 +178,11 @@ resource "aws_iam_role_policy_attachment" "node_cni" {
 
 resource "aws_iam_role_policy_attachment" "node_ecr" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
+  role       = aws_iam_role.node_group.name
+}
+
+resource "aws_iam_role_policy_attachment" "node_ssm" {
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
   role       = aws_iam_role.node_group.name
 }
 
